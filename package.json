@@ -1,0 +1,31 @@
+{
+	"name": "@cloudflare/smile",
+	"version": "0.0.0",
+	"private": true,
+	"exports": {
+		".": {
+			"import": "./dist/smile.mjs",
+			"types": "./dist/smile.d.ts"
+		}
+	},
+	"files": [
+		"README.md",
+		"dist/smile.d.ts",
+		"dist/smile.mjs"
+	],
+	"scripts": {
+		"test": "vitest",
+		"dev": "wrangler dev",
+		"build": "vite build && tsc",
+		"start": "wrangler dev",
+		"cf-typegen": "wrangler types"
+	},
+	"devDependencies": {
+		"@cloudflare/vitest-pool-workers": "^0.5.38",
+		"@cloudflare/workers-types": "^4.20241022.0",
+		"typescript": "^5.5.2",
+		"vite": "^6.0.3",
+		"vitest": "^2.1.8",
+		"wrangler": "^3.60.3"
+	}
+}

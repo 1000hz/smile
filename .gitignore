@@ -1,0 +1,23 @@
+dist
+
+# Dependency directories
+node_modules/
+
+# TypeScript cache
+*.tsbuildinfo
+
+# wrangler project
+.dev.vars
+.wrangler/
+
+# OS metadata
+.DS_Store
+
+# Logs
+logs
+_.log
+npm-debug.log_
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*

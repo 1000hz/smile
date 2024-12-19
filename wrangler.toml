@@ -1,0 +1,14 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "smile-test"
+main = "test/worker.ts"
+compatibility_date = "2024-12-16"
+compatibility_flags = ["nodejs_compat"]
+
+# Durable Object migrations.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Smile"]
+
+[[durable_objects.bindings]]
+name = "SMILE"
+class_name = "Smile"
