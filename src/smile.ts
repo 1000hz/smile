@@ -110,12 +110,12 @@ export class Smile extends DurableObject {
 		if (cacheEntry && cacheEntry.matchesCacheDirectives(request)) {
 			const etag = request.headers.get('If-None-Match');
 			if (etag && cacheEntry.etag === etag) {
-				this.#revalidateInBackground(request);
+				this.#revalidate(cacheEntry);
 				return cacheEntry.toNotModifiedResponse();
 			}
 
 			if (cacheEntry.isStale()) {
-				this.#revalidateInBackground(request);
+				this.#revalidate(cacheEntry);
 			}
 
 			return cacheEntry.toResponse();
@@ -134,7 +134,7 @@ export class Smile extends DurableObject {
 		}
 
 		if (response.ok) {
-			await this.#storeResponse(request, response);
+			this.#storeResponse(request, response);
 		}
 
 		return response;
@@ -148,7 +148,7 @@ export class Smile extends DurableObject {
 
 			const contentLocation = response.headers.get('Content-Location');
 			if (contentLocation && isSameOrigin(contentLocation, request.url)) {
-				await this.#storeResponse(new Request(contentLocation), response.clone());
+				this.#storeResponse(new Request(contentLocation), response.clone());
 			}
 		}
 
@@ -238,19 +238,18 @@ export class Smile extends DurableObject {
 		}
 	}
 
-	async #revalidateInBackground(request: Request) {
-		const revalidateRequest = new Request(request.url, {
-			method: request.method,
-			headers: request.headers,
+	async #revalidate(cacheEntry: CacheEntry) {
+		const request = new Request(cacheEntry.url + cacheEntry.url_search, {
+			headers: cacheEntry.request_headers,
 		});
 
 		try {
-			const response = await fetch(revalidateRequest);
+			const response = await fetch(request);
 			if (response.ok) {
-				await this.#storeResponse(revalidateRequest, response);
+				return await this.#storeResponse(request, response);
 			}
 		} catch (error) {
-			console.error(`Background revalidation failed for ${revalidateRequest.url}:`, error);
+			console.error(`Revalidation failed for ${request.url}:`, error);
 		}
 	}
 }

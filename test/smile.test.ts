@@ -9,16 +9,16 @@ describe('Smile', () => {
 			expect(smile.size()).toBe(0);
 
 			await smile.fetch(new Request('https://blog.cloudflare.com/'));
-			expect(smile.size()).toBe(1);
+			await expect.poll(() => smile.size()).toBe(1);
 
 			await smile.fetch(new Request('https://blog.cloudflare.com/behind-the-scenes-with-stream-live-cloudflares-live-streaming-service/'));
-			expect(smile.size()).toBe(2);
+			await expect.poll(() => smile.size()).toBe(2);
 
 			await smile.fetch(new Request('https://blog.cloudflare.com/'));
-			expect(smile.size()).toBe(2);
+			await expect.poll(() => smile.size()).toBe(2);
 
 			await smile.fetch(new Request('https://blog.cloudflare.com/?param'));
-			expect(smile.size()).toBe(3);
+			await expect.poll(() => smile.size()).toBe(3);
 		});
 	});
 });
