@@ -54,27 +54,7 @@ export class CacheEntry {
 		return Math.floor(Date.now() / 1000) - this.updated_at;
 	}
 
-	matchesVaryHeader(request: Request) {
-		const varyHeader = this.response_headers.get('vary');
-
-		if (!varyHeader) {
-			return true;
-		}
-
-		if (varyHeader === '*') {
-			return false;
-		}
-
-		for (const header of varyHeader.toLowerCase().split(/\s*,\s*/)) {
-			if (this.request_headers.get(header) !== request.headers.get(header)) {
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	matchesCacheDirectives(request: Request) {
+	satisfiesCacheDirectives(request: Request) {
 		const requestCacheControl = parseCacheControl(request.headers.get('cache-control'));
 
 		// Check no-cache

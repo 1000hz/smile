@@ -107,7 +107,7 @@ export class Smile extends DurableObject {
 
 	async #handleGETRequest(request: Request) {
 		const cacheEntry = await this.#findCacheEntry(request);
-		if (cacheEntry && cacheEntry.matchesCacheDirectives(request)) {
+		if (cacheEntry?.satisfiesCacheDirectives(request)) {
 			const etag = request.headers.get('If-None-Match');
 			if (etag && cacheEntry.etag === etag) {
 				this.#revalidate(cacheEntry);
