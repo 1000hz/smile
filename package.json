@@ -1,12 +1,14 @@
 {
-	"name": "@cloudflare/smile",
+	"name": "@1000hz/smile",
 	"version": "0.0.0",
-	"private": true,
 	"exports": {
 		".": {
 			"import": "./dist/smile.mjs",
 			"types": "./dist/smile.d.ts"
 		}
+	},
+	"publishConfig": {
+		"access": "public"
 	},
 	"files": [
 		"README.md",
