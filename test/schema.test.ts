@@ -15,41 +15,25 @@ describe('schema', () => {
 				    "name": "cache_entries",
 				    "sql": "CREATE TABLE cache_entries (
 				        id INTEGER PRIMARY KEY NOT NULL,
-				        url TEXT NOT NULL, -- exclusive of query string, trailing slashes removed
-				        url_search TEXT NOT NULL DEFAULT "", -- the query string of the request URL, e.g. "?foo=bar&baz=quux"
-				        request_headers TEXT, -- JSON-stringified representation of the request headers
+				        url TEXT NOT NULL, -- exclusive of query string
+				        url_search TEXT NOT NULL, -- the query string of the request URL, e.g. "?foo=bar&baz=quux"
+				        vary_key TEXT, -- SHA-256 digest of any request header key-value pairs listed in the Vary response header
+				        request_headers TEXT NOT NULL, -- JSON-stringified representation of the request headers
 				        response_status INTEGER NOT NULL,
-				        response_status_text TEXT,
-				        response_headers TEXT, -- JSON-stringified representation of the response headers
+				        response_status_text TEXT NOT NULL,
+				        response_headers TEXT NOT NULL, -- JSON-stringified representation of the response headers
 				        response_body BLOB,
-				        etag TEXT NOT NULL UNIQUE,
+				        etag TEXT NOT NULL,
 				        updated_at DATETIME NOT NULL, -- timestamp of when the response was last updated (as determined by the \`Date\` header on the response)
-				        expires_at DATETIME NOT NULL, -- timestamp of when the response is destined to become stale
-				        last_hit_at DATETIME, -- timestamp of when the response was last read from cache
-				        refresh_count INTEGER NOT NULL DEFAULT 0 -- the number of times this response has been refreshed since last being read
+				        expires_at DATETIME NOT NULL -- timestamp of when the response is destined to become unusable
 				      )",
 				  },
 				  {
-				    "name": "sqlite_autoindex_cache_entries_1",
-				    "sql": null,
-				  },
-				  {
 				    "name": "idx_url",
-				    "sql": "CREATE UNIQUE INDEX idx_url ON cache_entries (url, url_search)",
-				  },
-				  {
-				    "name": "idx_etags",
-				    "sql": "CREATE INDEX idx_etags ON cache_entries (etag)",
+				    "sql": "CREATE UNIQUE INDEX idx_url ON cache_entries (url, url_search, vary_key)",
 				  },
 				]
 			`);
-		});
-	});
-
-	it('has rows', async () => {
-		const stub = env.SMILE.get(env.SMILE.newUniqueId());
-		await runInDurableObject(stub, async (instance, state) => {
-			expect(Array.from(state.storage.sql.exec(`SELECT COUNT(*) FROM sqlite_master`))[0]['COUNT(*)']).toBe(4);
 		});
 	});
 });

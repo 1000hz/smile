@@ -1,54 +1,66 @@
 import { DurableObject } from 'cloudflare:workers';
-
-type Env = unknown;
+import { parseCacheControl } from './directives';
+import { getHierarchyPaths, isSameOrigin } from './url';
+import { CacheEntry } from './CacheEntry';
+import { SHA256 } from './hash';
+import { DEFAULT_MAX_AGE, DEFAULT_STALE_WHILE_REVALIDATE, KEEP_ALIVE } from './defaults';
 
 export class Smile extends DurableObject {
-	static DEFAULT_CACHE_CONTROL = 'max-age=60, stale-while-revalidate=3600'; // fresh for 1 minute, revalidate for 1 hour
-	static KEEP_ALIVE = 3600000; // 1 hour (ms)
+	sql = this.ctx.storage.sql;
 
-	sql: SqlStorage;
-
-	constructor(ctx: DurableObjectState, env: Env) {
+	constructor(ctx: DurableObjectState, env: unknown) {
 		super(ctx, env);
-		this.sql = ctx.storage.sql;
+		this.ctx.blockConcurrencyWhile(async () => {
+			this.#migrate();
+		});
+	}
 
+	#migrate() {
 		this.sql.exec(`
       CREATE TABLE IF NOT EXISTS cache_entries (
         id INTEGER PRIMARY KEY NOT NULL,
-        url TEXT NOT NULL, -- exclusive of query string, trailing slashes removed
-        url_search TEXT NOT NULL DEFAULT "", -- the query string of the request URL, e.g. "?foo=bar&baz=quux"
-        request_headers TEXT, -- JSON-stringified representation of the request headers
+        url TEXT NOT NULL, -- exclusive of query string
+        url_search TEXT NOT NULL, -- the query string of the request URL, e.g. "?foo=bar&baz=quux"
+        vary_key TEXT, -- SHA-256 digest of any request header key-value pairs listed in the Vary response header
+        request_headers TEXT NOT NULL, -- JSON-stringified representation of the request headers
         response_status INTEGER NOT NULL,
-        response_status_text TEXT,
-        response_headers TEXT, -- JSON-stringified representation of the response headers
+        response_status_text TEXT NOT NULL,
+        response_headers TEXT NOT NULL, -- JSON-stringified representation of the response headers
         response_body BLOB,
-        etag TEXT NOT NULL UNIQUE,
+        etag TEXT NOT NULL,
         updated_at DATETIME NOT NULL, -- timestamp of when the response was last updated (as determined by the \`Date\` header on the response)
-        expires_at DATETIME NOT NULL, -- timestamp of when the response is destined to become stale
-        last_hit_at DATETIME, -- timestamp of when the response was last read from cache
-        refresh_count INTEGER NOT NULL DEFAULT 0 -- the number of times this response has been refreshed since last being read
+        expires_at DATETIME NOT NULL -- timestamp of when the response is destined to become unusable
       );
 
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_url ON cache_entries (url, url_search);
-      CREATE INDEX IF NOT EXISTS idx_etags ON cache_entries (etag);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_url ON cache_entries (url, url_search, vary_key);
     `);
 	}
 
+	/**
+	 * Fetches a request from the origin server and caches the result
+	 */
 	async fetch(request: Request) {
-		this.ctx.storage.setAlarm(Date.now() + Smile.KEEP_ALIVE);
+		this.ctx.storage.setAlarm(Date.now() + KEEP_ALIVE);
 
+		// Only handle GET requests with caching logic
 		if (request.method === 'GET') {
-			return fetch(request);
-		} else {
-			return fetch(request);
+			return this.#handleGETRequest(request);
 		}
+
+		// For unsafe methods, forward and invalidate cache
+		if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+			return this.#handleUnsafeMethod(request);
+		}
+
+		// Forward all other requests directly to origin
+		return fetch(request);
 	}
 
 	/**
 	 * Handles cache eviction of expired entries and Durable Object shutdown
 	 */
 	async alarm() {
-		this.sql.exec(`DELETE FROM cache_entries WHERE expires_at < datetime('now');`);
+		this.sql.exec(`DELETE FROM cache_entries WHERE expires_at < datetime('now')`);
 
 		if (this.size() === 0) {
 			// Allow the Durable Object instance to be fully shut down
@@ -57,9 +69,207 @@ export class Smile extends DurableObject {
 	}
 
 	/**
+	 * Invalidates (and subsequently revalidates) entries in the cache
+	 * @param url A URL or list of URLs to remove from the cache
+	 * @returns A list of URLs whose responses were found in the cache, invalidated and subsequently revalidated from the origin server
+	 */
+	async invalidate(urls: string | string[]) {
+		const urlArray = Array.isArray(urls) ? urls : [urls];
+		const invalidated: string[] = [];
+
+		for (const url of urlArray) {
+			const entry = await this.#findCacheEntry(new Request(url));
+			if (entry) {
+				this.sql.exec('DELETE FROM cache_entries WHERE url = ? AND url_search = ?', entry.url, entry.url_search);
+
+				// Revalidate
+				try {
+					const response = await fetch(url);
+					if (response.ok) {
+						await this.#storeResponse(new Request(url), response);
+						invalidated.push(url);
+					}
+				} catch (error) {
+					console.error(`Failed to revalidate ${url}:`, error);
+				}
+			}
+		}
+
+		return invalidated;
+	}
+
+	/**
 	 * Returns the number of entries currently stored in the cache
 	 */
 	size() {
 		return this.sql.exec(`SELECT COUNT(*) from cache_entries;`).toArray()[0]['COUNT(*)'] as number;
 	}
+
+	async #handleGETRequest(request: Request) {
+		const cacheEntry = await this.#findCacheEntry(request);
+		if (cacheEntry && cacheEntry.matchesCacheDirectives(request)) {
+			const etag = request.headers.get('If-None-Match');
+			if (etag && cacheEntry.etag === etag) {
+				this.#revalidateInBackground(request);
+				return cacheEntry.toNotModifiedResponse();
+			}
+
+			if (cacheEntry.isStale()) {
+				this.#revalidateInBackground(request);
+			}
+
+			return cacheEntry.toResponse();
+		}
+
+		try {
+			// Fetch from origin if no cache hit
+			var response = await fetch(request);
+		} catch (err) {
+			// serve a stale response if the cache is disconnected from the origin server
+			if (cacheEntry) {
+				return cacheEntry.toResponse();
+			}
+
+			throw err;
+		}
+
+		if (response.ok) {
+			await this.#storeResponse(request, response);
+		}
+
+		return response;
+	}
+
+	async #handleUnsafeMethod(request: Request) {
+		const response = await fetch(request);
+
+		if (response.ok) {
+			await this.#invalidateHierarchy(request.url);
+
+			const contentLocation = response.headers.get('Content-Location');
+			if (contentLocation && isSameOrigin(contentLocation, request.url)) {
+				await this.#storeResponse(new Request(contentLocation), response.clone());
+			}
+		}
+
+		return response;
+	}
+
+	async #findCacheEntry(request: Request) {
+		const { origin, pathname, search } = new URL(request.url);
+
+		const entries = this.sql
+			.exec('SELECT * FROM cache_entries WHERE url = ? AND url_search = ? ORDER BY updated_at DESC', origin + pathname, search)
+			.toArray()
+			.map((record) => new CacheEntry(record));
+
+		for (const entry of entries) {
+			const varyKey = await getVaryKey(request, entry.response_headers.get('vary'));
+			if (varyKey === entry.vary_key) {
+				return entry;
+			}
+		}
+
+		return null;
+	}
+
+	#isCacheable(response: Response) {
+		// TODO: support all 2XX status codes, namely 206 Partial Content responses
+		if (response.status !== 200) return false;
+
+		if (response.headers.get('vary') === '*') return false;
+
+		const cc = parseCacheControl(response.headers.get('cache-control'));
+		if (cc['no-store']) return false;
+
+		return true;
+	}
+
+	async #storeResponse(request: Request, response: Response) {
+		if (!this.#isCacheable(response)) {
+			return false;
+		}
+
+		const url = new URL(request.url);
+		const responseClone = response.clone();
+
+		const body = await responseClone.arrayBuffer();
+		const etag = response.headers.get('Etag') || (await SHA256(body));
+		const updatedAt = new Date(response.headers.get('Date') ?? Date.now()).getTime();
+		const expiresAt = this.#calculateExpiresAt(response);
+
+		this.sql.exec(
+			`
+      INSERT OR REPLACE INTO cache_entries 
+      (url, url_search, vary_key, request_headers, response_status, response_status_text, 
+       response_headers, response_body, etag, updated_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+			url.origin + url.pathname,
+			url.search,
+			await getVaryKey(request, response.headers.get('vary')),
+			JSON.stringify(Object.fromEntries(request.headers)),
+			response.status,
+			response.statusText,
+			JSON.stringify(Object.fromEntries(response.headers)),
+			body,
+			etag,
+			updatedAt,
+			expiresAt
+		);
+
+		return true;
+	}
+
+	#calculateExpiresAt(response: Response) {
+		const cc = parseCacheControl(response.headers.get('cache-control'));
+		const maxAge = cc['max-age'] ?? DEFAULT_MAX_AGE;
+		const swr = cc['stale-while-revalidate'] || DEFAULT_STALE_WHILE_REVALIDATE;
+
+		return Math.floor(Date.now() / 1000) + maxAge + swr;
+	}
+
+	#invalidateHierarchy(urlString: string) {
+		const url = new URL(urlString);
+		const paths = getHierarchyPaths(url.pathname);
+
+		for (const path of paths) {
+			this.sql.exec('DELETE FROM cache_entries WHERE url = ?', url.origin + path);
+		}
+	}
+
+	async #revalidateInBackground(request: Request) {
+		const revalidateRequest = new Request(request.url, {
+			method: request.method,
+			headers: request.headers,
+		});
+
+		try {
+			const response = await fetch(revalidateRequest);
+			if (response.ok) {
+				await this.#storeResponse(revalidateRequest, response);
+			}
+		} catch (error) {
+			console.error(`Background revalidation failed for ${revalidateRequest.url}:`, error);
+		}
+	}
+}
+
+async function getVaryKey(request: Request, varyHeader: string | null) {
+	if (!varyHeader) {
+		return null;
+	}
+
+	if (varyHeader === '*') {
+		return '*';
+	}
+
+	const variedOn = Object.fromEntries(
+		varyHeader
+			.toLowerCase()
+			.split(/\s*,\s*/)
+			.map((header) => [header, request.headers.get(header)])
+	);
+
+	return SHA256(JSON.stringify(variedOn));
 }

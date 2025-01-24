@@ -24,7 +24,7 @@ name = "SMILE"
 class_name = "Smile"
 ```
 
-Then get an instance of Smile inside of your Worker. Caches are scoped by the ID you use to instantiate your Durable Object, so it's recommended to use a session ID coming from the request. Then, simply fetch through your Smile instance and enjoy faster response times.
+Then get a stub to an instance of Smile inside of your Worker. Caches are scoped by the ID you use to instantiate your Durable Object, so it's recommended to use a session ID coming from the request. Then, simply fetch through your Smile instance and enjoy faster response times.
 
 ```js
 // worker.js

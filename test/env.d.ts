@@ -1,5 +1,5 @@
 export interface Env {
-	SMILE: DurableObjectNamespace<import('./src/index').Smile>;
+	SMILE: DurableObjectNamespace<import('../src/smile').Smile>;
 }
 
 declare module 'cloudflare:test' {
