@@ -7,16 +7,21 @@ import { DEFAULT_MAX_AGE, DEFAULT_STALE_WHILE_REVALIDATE, KEEP_ALIVE } from './d
 
 export class Smile extends DurableObject {
 	sql = this.ctx.storage.sql;
+	initialized = false;
 
 	constructor(ctx: DurableObjectState, env: unknown) {
 		super(ctx, env);
-		this.ctx.blockConcurrencyWhile(async () => {
-			this.#migrate();
-		});
+		this.#migrate();
+	}
+
+	#log(...messages: string[]) {
+		console.log(`[${this.ctx.id}]:`, ...messages);
 	}
 
 	#migrate() {
-		this.sql.exec(`
+		return this.ctx.blockConcurrencyWhile(async () => {
+			this.#log('Initializing storage.');
+			this.sql.exec(`
       CREATE TABLE IF NOT EXISTS cache_entries (
         id INTEGER PRIMARY KEY NOT NULL,
         url TEXT NOT NULL, -- exclusive of query string
@@ -34,12 +39,18 @@ export class Smile extends DurableObject {
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_url ON cache_entries (url, url_search, vary_key);
     `);
+			this.initialized = true;
+		});
 	}
 
 	/**
 	 * Fetches a request from the origin server and caches the result
 	 */
 	async fetch(request: Request) {
+		if (!this.initialized) {
+			await this.#migrate();
+		}
+
 		this.ctx.storage.setAlarm(Date.now() + KEEP_ALIVE);
 
 		// Only handle GET requests with caching logic
@@ -60,11 +71,18 @@ export class Smile extends DurableObject {
 	 * Handles cache eviction of expired entries and Durable Object shutdown
 	 */
 	async alarm() {
-		this.sql.exec(`DELETE FROM cache_entries WHERE expires_at < datetime('now')`);
+		const NOW = Math.floor(Date.now() / 1000);
+		const cursor = this.sql.exec(`DELETE FROM cache_entries WHERE expires_at <= ?`, NOW);
+
+		if (cursor.rowsWritten) {
+			this.#log(`Evicted ${cursor.rowsWritten} expired entries.`);
+		}
 
 		if (this.size() === 0) {
+			this.#log(`All cache entries evicted. Deleting all storage and preparing for shutdown.`);
 			// Allow the Durable Object instance to be fully shut down
-			this.ctx.storage.deleteAll();
+			this.initialized = false;
+			await this.ctx.storage.deleteAll();
 		}
 	}
 
