@@ -195,7 +195,7 @@ export class Smile extends DurableObject {
 
 		const body = await responseClone.arrayBuffer();
 		const etag = response.headers.get('Etag') || (await SHA256(body));
-		const updatedAt = new Date(response.headers.get('Date') ?? Date.now()).getTime();
+		const updatedAt = Math.floor(new Date(response.headers.get('Date') ?? Date.now()).getTime() / 1000);
 		const expiresAt = this.#calculateExpiresAt(response);
 
 		this.sql.exec(
