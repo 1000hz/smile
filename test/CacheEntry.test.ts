@@ -24,7 +24,7 @@ describe('CacheEntry', () => {
 			expires_at: 3000,
 		});
 
-		vi.setSystemTime(new Date(1000000));
+		vi.setSystemTime(1000000);
 
 		expect(cacheEntry.fresh).toBe(2000);
 	});
@@ -44,7 +44,7 @@ describe('CacheEntry', () => {
 			expires_at: 3000,
 		});
 
-		vi.setSystemTime(new Date(1000000));
+		vi.setSystemTime(1000000);
 
 		expect(cacheEntry.age).toBe(1000);
 	});
@@ -64,7 +64,7 @@ describe('CacheEntry', () => {
 			expires_at: 3000,
 		});
 
-		vi.setSystemTime(new Date(1000000));
+		vi.setSystemTime(1000000);
 
 		const response = cacheEntry.toResponse();
 		expect(response.status).toBe(200);
@@ -90,7 +90,7 @@ describe('CacheEntry', () => {
 			expires_at: 3000,
 		});
 
-		vi.setSystemTime(new Date(1000000));
+		vi.setSystemTime(1000000);
 
 		const response = cacheEntry.toNotModifiedResponse();
 		expect(response.status).toBe(304);
