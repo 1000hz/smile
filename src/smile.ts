@@ -222,9 +222,9 @@ export class Smile extends DurableObject {
 	}
 
 	#calculateExpiresAt(response: Response) {
-		const cc = parseCacheControl(response.headers.get('cache-control'));
+		const cc = parseCacheControl(response.headers.get('cache-control') || `stale-while-revalidate=${DEFAULT_STALE_WHILE_REVALIDATE}`);
 		const maxAge = cc['max-age'] ?? DEFAULT_MAX_AGE;
-		const swr = cc['stale-while-revalidate'] || DEFAULT_STALE_WHILE_REVALIDATE;
+		const swr = cc['stale-while-revalidate'] ?? 0;
 
 		return Math.floor(Date.now() / 1000) + maxAge + swr;
 	}
