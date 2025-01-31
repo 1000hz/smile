@@ -64,7 +64,7 @@ export class Smile extends DurableObject {
 		}
 
 		// Forward all other requests directly to origin
-		return fetch(request);
+		return this.#fetchFromOrigin(request);
 	}
 
 	/**
@@ -123,6 +123,20 @@ export class Smile extends DurableObject {
 		return this.sql.exec(`SELECT COUNT(*) from cache_entries;`).toArray()[0]['COUNT(*)'] as number;
 	}
 
+	// This is currently a necessary workaround of an issue
+	// where requests from a Durable Object to the origin get caught
+	// in a request loop between the calling Worker and Durable Object.
+	// We need to flag the request as coming from Smile so the Worker can
+	// fetch it from the origin on behalf of the Durable Object instead of handing
+	// the request off to the Durable Object again.
+	// TODO: remove this when the platform supports Durable Objects requesting
+	// the origin directly.
+	async #fetchFromOrigin(request: Request) {
+		const originRequest = new Request(request);
+		originRequest.headers.append('via', 'smile');
+		return fetch(originRequest);
+	}
+
 	async #handleGETRequest(request: Request) {
 		const cacheEntry = await this.#findCacheEntry(request);
 		if (cacheEntry?.satisfiesCacheDirectives(request)) {
@@ -141,7 +155,7 @@ export class Smile extends DurableObject {
 
 		try {
 			// Fetch from origin if no cache hit
-			var response = await fetch(request);
+			var response = await this.#fetchFromOrigin(request);
 		} catch (err) {
 			// serve a stale response if the cache is disconnected from the origin server
 			if (cacheEntry) {
@@ -159,7 +173,7 @@ export class Smile extends DurableObject {
 	}
 
 	async #handleUnsafeMethod(request: Request) {
-		const response = await fetch(request);
+		const response = await this.#fetchFromOrigin(request);
 
 		if (response.ok) {
 			await this.#invalidateHierarchy(request.url);
@@ -262,7 +276,7 @@ export class Smile extends DurableObject {
 		});
 
 		try {
-			const response = await fetch(request);
+			const response = await this.#fetchFromOrigin(request);
 			if (response.ok) {
 				return await this.#storeResponse(request, response);
 			}
