@@ -68,22 +68,13 @@ export class Smile extends DurableObject {
 	}
 
 	/**
-	 * Handles cache eviction of expired entries and Durable Object shutdown
+	 * Handles Durable Object shutdown after going dormant
 	 */
 	async alarm() {
-		const NOW = Math.floor(Date.now() / 1000);
-		const cursor = this.sql.exec(`DELETE FROM cache_entries WHERE expires_at <= ?`, NOW);
-
-		if (cursor.rowsWritten) {
-			this.#log(`Evicted ${cursor.rowsWritten} expired entries.`);
-		}
-
-		if (this.size() === 0) {
-			this.#log(`All cache entries evicted. Deleting all storage and preparing for shutdown.`);
-			// Allow the Durable Object instance to be fully shut down
-			this.initialized = false;
-			await this.ctx.storage.deleteAll();
-		}
+		this.#log(`Cache has not been accessed during keep-alive period. Deleting all storage and preparing for shutdown.`);
+		this.initialized = false;
+		// Allow the Durable Object instance to be fully shut down
+		await this.ctx.storage.deleteAll();
 	}
 
 	/**
