@@ -20,7 +20,9 @@
 		"dev": "wrangler dev",
 		"build": "vite build && tsc",
 		"start": "wrangler dev",
-		"cf-typegen": "wrangler types"
+		"cf-typegen": "wrangler types",
+		"version:prerelease": "npm version --no-git-tag-version 0.0.0-alpha.$(git rev-parse --short HEAD)",
+		"publish:prerelease": "pnpm run build && pnpm run version:prerelease && npm publish && git checkout HEAD package.json"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-pool-workers": "^0.5.38",
