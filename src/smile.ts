@@ -167,7 +167,7 @@ export class Smile extends DurableObject {
 		const response = await this.#fetchFromOrigin(request);
 
 		if (response.ok) {
-			await this.#invalidateHierarchy(request.url);
+			this.#invalidateHierarchy(request.url);
 
 			const contentLocation = response.headers.get('Content-Location');
 			if (contentLocation && isSameOrigin(contentLocation, request.url)) {
