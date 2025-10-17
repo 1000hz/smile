@@ -7,7 +7,7 @@ Smile is a private HTTP cache implemented on Durable Objects. It brings your app
 ## Installation
 
 ```
-pnpm add @cloudflare/smile
+pnpm add @1000hz/smile
 ```
 
 ## Usage
@@ -29,7 +29,7 @@ Then get a stub to an instance of Smile inside of your Worker. Caches are scoped
 ```js
 // worker.js
 
-export { Smile } from '@cloudflare/smile'; // re-export the Durable Object class so it gets included in your Worker bundle
+export { Smile } from '@1000hz/smile'; // re-export the Durable Object class so it gets included in your Worker bundle
 
 export default {
 	fetch(request, env, ctx) {
